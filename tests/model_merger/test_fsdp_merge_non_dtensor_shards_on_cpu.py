@@ -12,10 +12,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
-from verl.model_merger.fsdp_model_merger import merge_non_dtensor_shards
+from verl.model_merger.fsdp_model_merger import FSDPModelMerger, merge_non_dtensor_shards
+
+
+def test_merge_preserves_integer_routing_table(tmp_path):
+    expert_ids = torch.tensor([[257, 383]], dtype=torch.int64)
+    state = {"gate.tid2eid": expert_ids, "gate.weight": torch.ones(2, 2)}
+    for rank in range(2):
+        torch.save(state, tmp_path / f"model_world_size_2_rank_{rank}.pt")
+
+    merger = FSDPModelMerger.__new__(FSDPModelMerger)
+    merger.config = SimpleNamespace(local_dir=tmp_path)
+    merged = merger._load_and_merge_state_dicts(2, 2, (2,), ("fsdp",))
+
+    torch.testing.assert_close(merged["gate.tid2eid"], expert_ids)
+    assert merged["gate.weight"].dtype == torch.bfloat16
 
 
 def test_replicated_scalar_buffer_is_kept_as_is():
